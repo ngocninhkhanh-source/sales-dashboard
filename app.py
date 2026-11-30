@@ -2904,11 +2904,7 @@ def page_leads():
         stage_view_full = stage_view_full.reset_index().rename(columns={"sale": "Sale", "index": "Sale"})
         _render_lead_table(stage_view_full, selected_sale_lead)
         _render_unqual_reasons(f, selected_sale_lead, _snap)
-        lost = data.get("deal_lost", pd.DataFrame(columns=DEAL_LOST_COLS))
-        if picked_src:
-            lost = lost[lost["source"].astype(str).isin(picked_src)]
-        lost = lost[lost["closed"].map(lambda d: isinstance(d, date) and t0_ <= d <= t1_).astype(bool)]
-        _render_lost_reasons(lost, selected_sale_lead, _snap)
+        st.caption("💔 Bảng **Lý do Lost** của deal nằm ở trang **📂 Deal tồn theo stage**.")
         return
 
     if _snap is not None and "ldet" not in _snap:
@@ -3200,11 +3196,17 @@ def _meetings_for(d0: date, d1: date) -> pd.DataFrame:
 
 
 def page_deal_open():
+    kw_, s_pick = _deal_open_section()
+    st.divider()
+    _deal_lost_section(s_pick, kw_)
+
+
+def _deal_open_section():
     d = data.get("deal_open", pd.DataFrame(columns=DEAL_OPEN_COLS))
     _snap = globals().get("snap")
     if _snap is not None and "dopen" not in _snap:
         st.warning("Cần dữ liệu mới: leader cài lại nút **📥 Cập nhật Bitrix** (trang Cập nhật Bitrix) rồi bấm trên Bitrix24.")
-        return
+        return "", "Tất cả"
     st.caption("Deal **đang xử lý** (chưa Won / Lost) hiện nằm ở từng stage trên Bitrix24, tại thời điểm bấm nút cập nhật.")
     c1, c2, c3 = st.columns([1, 1, 1])
     s_pick = c1.selectbox("🔍 Lọc theo Sale", ["Tất cả"] + list(lb["sale"]), key="do_sale")
@@ -3230,7 +3232,7 @@ def page_deal_open():
         c2.caption(f"Deal tạo từ {t0_:%d/%m/%Y} đến {t1_:%d/%m/%Y}")
     if d.empty:
         st.info("Không có deal tồn nào với bộ lọc hiện tại.")
-        return
+        return kw_, s_pick
     order = (d[["stage", "order"]].sort_values("order").drop_duplicates("stage")["stage"].tolist())  # mọi pipeline
     k = st.columns(min(len(order), 6) or 1)
     for i_, stg in enumerate(order[:6]):
@@ -3260,7 +3262,7 @@ def page_deal_open():
 
     cells = list(getattr(getattr(ev, "selection", None), "cells", []) or [])
     if not cells:
-        return
+        return kw_, s_pick
     r_i, col_ = cells[0][0], cells[0][1]
     sale_ = tbl.iloc[int(r_i)]["Sale"]
     if col_ == "Sale":
@@ -3279,7 +3281,7 @@ def page_deal_open():
         if(e)e.scrollIntoView({{behavior:'smooth',block:'start'}});}},250);</script>""", height=0)
     if lst["id"].astype(str).eq("").all():
         st.info("Danh sách từng deal cần dữ liệu mới: leader cài lại nút **📥 Cập nhật Bitrix** rồi bấm trên Bitrix24.")
-        return
+        return kw_, s_pick
     age = (pd.Timestamp(now) - lst["created_ts"])
     view = pd.DataFrame({
         "Ngày tạo deal": lst["created_ts"].dt.tz_localize(None),
@@ -3311,6 +3313,108 @@ def page_deal_open():
     view = view.assign(**{"Comment gần nhất": view["_cm"].map(fmt_comments)}).drop(columns=["_cm"])
     st.download_button("⬇️ Tải danh sách deal (CSV)", view.to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"deal_ton_chi_tiet_{now:%Y%m%d}.csv", mime="text/csv", key="do_list_dl")
+    return kw_, s_pick
+
+
+def _deal_lost_section(s_pick: str, kw_: str):
+    """Deal Lost: bảng Sale × lý do Lost bấm được → danh sách deal (tên, số tiền, lý do, comment gần nhất)."""
+    st.subheader("💔 Deal | Lý do Lost theo Sale")
+    _snap = globals().get("snap")
+    if _snap is not None and "dlost" not in _snap:
+        _old_button_msg(_snap)
+        return
+    if _snap is not None and not _snap.get("lostField"):
+        st.warning("Chưa tìm thấy trường **lý do Lost** của deal trên Bitrix24. Điền vào Secrets, mục `[bitrix24]`: "
+                   '`lost_reason_field = "Tên trường"`, rồi cài lại nút Cập nhật Bitrix.')
+    c1, c2 = st.columns([1, 2])
+    t_opts = ["Tháng này", "Tháng trước", "Tuần này", "Tuần trước", "Hôm nay", "Hôm qua", "Quý này",
+              "Tất cả thời gian", "Tùy chọn khoảng ngày"]
+    t_mode = c1.selectbox("📅 Ngày Lost (ngày đóng deal)", t_opts, key="dl_time")
+    da = data.get("deal_all", pd.DataFrame(columns=DEAL_ALL_COLS))
+    lost = da[da["status"] == "lost"].copy() if not da.empty else pd.DataFrame(columns=DEAL_ALL_COLS)
+    per_deal = not lost.empty
+    if not per_deal:   # dữ liệu nút cũ: chỉ có số đếm, không có từng deal
+        agg = data.get("deal_lost", pd.DataFrame(columns=DEAL_LOST_COLS))
+        lost = agg.rename(columns={"reason": "lost_reason"}).assign(title="", id="", amount=0.0, link="", comments=None)
+    lost["closed"] = lost["closed"].map(lambda x: x if isinstance(x, date) else
+                                        (pd.to_datetime(x, errors="coerce").date() if x else None))
+    if t_mode != "Tất cả thời gian":
+        rng_ = None
+        if t_mode == "Tùy chọn khoảng ngày":
+            rng_ = c1.date_input("Từ ngày – Đến ngày", value=(now.date() - timedelta(days=30), now.date()),
+                                 format="DD/MM/YYYY", key="dl_range")
+        t0_, t1_ = period_range(t_mode, now.date(), rng_)
+        lost = lost[lost["closed"].map(lambda x: isinstance(x, date) and t0_ <= x <= t1_).astype(bool)]
+        c1.caption(f"Deal Lost từ {t0_:%d/%m/%Y} đến {t1_:%d/%m/%Y}")
+    if s_pick != "Tất cả":
+        lost = lost[lost["sale"] == s_pick]
+    kws_ = [_plain(x) for x in str(kw_ or "").split(",") if _plain(x)]
+    if kws_ and per_deal:
+        lost = lost[lost["title"].map(lambda t: any(k in _plain(t) for k in kws_)).astype(bool)]
+    c2.caption("Áp dụng cùng bộ lọc **Sale** và **Tên deal có chứa** ở đầu trang. "
+               + (f"Lý do lấy từ trường **{_snap['lostField'][1]}**." if _snap and _snap.get("lostField") else ""))
+    if lost.empty:
+        st.caption("Không có deal Lost nào với bộ lọc hiện tại.")
+        return
+    lost["n"] = lost["n"] if "n" in lost and not per_deal else 1
+    lost["reason"] = lost["lost_reason"].fillna("").astype(str).str.strip().replace("", "(Chưa ghi lý do)")
+    pv = _reason_table(lost[["sale", "reason", "n"]], "Lost")
+    reasons_ = [c for c in pv.columns if c not in ("Sale", "Lost")]
+    sty = (pv.style
+           .set_properties(subset=["Lost"], **{"background-color": "rgba(255, 193, 7, 0.22)", "font-weight": "bold"})
+           .apply(lambda r: ["font-weight: bold; background-color: rgba(62, 180, 137, 0.18)"] * len(r)
+                  if r["Sale"] == "TỔNG" else [""] * len(r), axis=1)
+           .map(lambda v: ("color: rgb(28, 131, 225); font-weight: 700;" if per_deal else "") if v
+                else "color: rgba(128, 128, 128, 0.35);", subset=["Lost"] + reasons_)
+           .format(lambda v: f"{v:,}" if v else "", subset=reasons_))
+    if per_deal:
+        st.info("Bấm vào **ô số màu xanh** để xem danh sách deal Lost ngay bên dưới bảng.", icon=":material/touch_app:")
+    ev = st.dataframe(sty, hide_index=True, width="stretch", key="dl_table",
+                      on_select="rerun" if per_deal else "ignore", selection_mode="single-cell",
+                      column_config={"Sale": st.column_config.TextColumn(pinned=True),
+                                     **{c: st.column_config.NumberColumn(c, help=c, width="small") for c in reasons_}})
+    st.download_button("⬇️ Tải bảng lý do Lost (CSV)", pv.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"ly_do_lost_{now:%Y%m%d}.csv", mime="text/csv", key="dl_dl")
+    if not per_deal:
+        st.info("Danh sách từng deal Lost cần dữ liệu mới: leader cài lại nút **📥 Cập nhật Bitrix** rồi bấm trên Bitrix24.")
+        return
+    cells = list(getattr(getattr(ev, "selection", None), "cells", []) or [])
+    if not cells:
+        return
+    r_i, col_ = cells[0][0], cells[0][1]
+    sale_ = pv.iloc[int(r_i)]["Sale"]
+    lst = lost if sale_ == "TỔNG" else lost[lost["sale"] == sale_]
+    if col_ not in ("Sale", "Lost"):
+        lst = lst[lst["reason"] == col_]
+    who = "cả team" if sale_ == "TỔNG" else sale_
+    why = "mọi lý do" if col_ in ("Sale", "Lost") else f"«{col_}»"
+    st.subheader(f"📋 {len(lst)} deal Lost — {who} · {why}", anchor="ds-deal-lost")
+    import streamlit.components.v1 as components
+    components.html(
+        f"""<script>/*{r_i}-{col_}*/setTimeout(()=>{{const e=window.parent.document.getElementById('ds-deal-lost');
+        if(e)e.scrollIntoView({{behavior:'smooth',block:'start'}});}},250);</script>""", height=0)
+    lst = lst.sort_values("closed", ascending=False, key=lambda s_: s_.map(lambda x: x or date.min))
+    st.caption(f"Tổng giá trị: **{fmt_vnd(pd.to_numeric(lst['amount'], errors='coerce').fillna(0).sum())}** · "
+               "rê chuột vào ô **Comment gần nhất** để xem lịch sử comment trên deal")
+    show_sale = lst["sale"].nunique() > 1
+    hdr = (["Ngày Lost"] + (["Sale"] if show_sale else []) + ["Tên deal", "Số tiền (₫)", "Lý do Lost",
+                                                              "Comment gần nhất"])
+    cls = ["nw"] + (["nw"] if show_sale else []) + ["w3", "n", "w1", "c"]
+    rows = []
+    for r in lst.itertuples(index=False):
+        title_ = escape(str(r.title or ""))
+        name = f'<a href="{escape(r.link)}" target="_blank">{title_} ↗</a>' if r.link else title_
+        amt = pd.to_numeric(r.amount, errors="coerce")
+        rows.append([f"{r.closed:%d/%m/%y}" if isinstance(r.closed, date) else ""]
+                    + ([escape(str(r.sale))] if show_sale else [])
+                    + [name, "" if pd.isna(amt) else f"{amt:,.0f}".replace(",", "."), escape(str(r.reason)),
+                       comment_cell(r.comments)])
+    st.html(pop_table(hdr, rows, cls))
+    out = pd.DataFrame({"Ngày Lost": lst["closed"], "Sale": lst["sale"], "Tên deal": lst["title"],
+                        "Số tiền (₫)": lst["amount"], "Lý do Lost": lst["reason"],
+                        "Comment gần nhất": lst["comments"].map(fmt_comments), "Link deal": lst["link"]})
+    st.download_button("⬇️ Tải danh sách deal Lost (CSV)", out.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"deal_lost_chi_tiet_{now:%Y%m%d}.csv", mime="text/csv", key="dl_list_dl")
 
 
 def page_meetings():
