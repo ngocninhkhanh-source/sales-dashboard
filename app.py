@@ -667,8 +667,8 @@ try{const DO=await fast('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC
 if(C.calls!==false){calls[name]={};const ct=C.callTypes||[];const addc=(d,sec)=>{if(!d)return;const c=calls[name][d]||(calls[name][d]=[0,0]);c[0]++;c[1]+=sec;};
 let got=false;if(callSrc!=='activity'){try{const CS=await all('voximplant.statistic.get',{FILTER:{PORTAL_USER_ID:u,'>=CALL_START_DATE':iso},SORT:'CALL_START_DATE',ORDER:'ASC'},'cuộc gọi của '+name);for(const x of CS){if(ct.length&&!ct.includes(+x.CALL_TYPE))continue;addc(String(x.CALL_START_DATE||'').slice(0,10),parseInt(x.CALL_DURATION)||0);}got=CS.length>0;if(got)callSrc='telephony';}catch(e){if(!callSrc)warn.push('Thống kê tổng đài: '+e.message);}}
 if(!got&&callSrc!=='telephony'){try{const AS=await all('crm.activity.list',{filter:{TYPE_ID:2,RESPONSIBLE_ID:u,'>=START_TIME':iso},select:['ID','START_TIME','END_TIME','DIRECTION'],order:{ID:'ASC'}},'cuộc gọi (CRM) của '+name);for(const x of AS){if(ct.length&&!ct.includes(+x.DIRECTION===2?1:2))continue;const a=Date.parse(x.START_TIME),b=Date.parse(x.END_TIME);addc(String(x.START_TIME||'').slice(0,10),(a&&b&&b>a)?Math.round((b-a)/1000):0);}if(AS.length){callSrc='activity';}}catch(e){warn.push('Hoạt động gọi CRM: '+e.message);}}}
-try{const LD=await fast('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'F','>=CLOSEDATE':mFrom+'T00:00:00+07:00'},select:['ID','SOURCE_ID','CLOSEDATE','TITLE','OPPORTUNITY'].concat(lrf?[lrf]:[])},'deal Lost của '+name);
-const lm={};dlostList[name]=[];for(const x of LD){const so=x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)';let rs='';if(lrf){const v=x[lrf];const arr=(Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false);rs=arr.map(z=>lmap[String(z)]||String(z)).join(', ');}dlostList[name].push([String(x.ID),String(x.TITLE||'').slice(0,100),String(x.CLOSEDATE||'').slice(0,10),rs,parseFloat(x.OPPORTUNITY)||0]);const k=JSON.stringify([so,String(x.CLOSEDATE).slice(0,10),rs||'(Chưa ghi lý do)']);lm[k]=(lm[k]||0)+1;}
+try{const LD=await fast('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'F','>=CLOSEDATE':mFrom+'T00:00:00+07:00'},select:['ID','SOURCE_ID','CLOSEDATE','TITLE','OPPORTUNITY','DATE_CREATE'].concat(lrf?[lrf]:[])},'deal Lost của '+name);
+const lm={};dlostList[name]=[];for(const x of LD){const so=x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)';let rs='';if(lrf){const v=x[lrf];const arr=(Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false);rs=arr.map(z=>lmap[String(z)]||String(z)).join(', ');}dlostList[name].push([String(x.ID),String(x.TITLE||'').slice(0,100),String(x.CLOSEDATE||'').slice(0,10),rs,parseFloat(x.OPPORTUNITY)||0,String(x.DATE_CREATE||'').slice(0,10)]);const k=JSON.stringify([so,String(x.CLOSEDATE).slice(0,10),rs||'(Chưa ghi lý do)']);lm[k]=(lm[k]||0)+1;}
 dlost[name]=Object.entries(lm).map(([k,v])=>JSON.parse(k).concat([v]));}catch(e){dlost[name]=[];warn.push('Deal Lost của '+name+': '+e.message);}
 }
 const dcm={};
@@ -910,7 +910,7 @@ DEAL_OPEN_COLS = ["sale", "stage_id", "stage", "cat", "order", "created", "n", "
 
 NEW_DEAL_COLS = ["sale", "ts", "title", "link"]
 DEAL_ALL_COLS = ["id", "sale", "title", "status", "stage", "amount", "modified_ts", "closed", "lost_reason", "link",
-                 "comments"]
+                 "comments", "created"]
 
 
 COMMENT_EXCLUDE_DEFAULT = ["Đã reset trạng thái deal sau khi Copy deal"]
@@ -1008,10 +1008,12 @@ def deal_all_frame(snap: dict, key2sale) -> pd.DataFrame:
                              "link": link(it[0])})
     for u, items in (snap.get("dlostList") or {}).items():
         if key2sale(u):
-            for did, title, closed, reason, amt in items:
+            for it in items:
+                did, title, closed, reason, amt = it[:5]
                 rows.append({"id": str(did), "sale": key2sale(u), "title": title, "status": "lost", "stage": "Lost",
                              "amount": float(amt), "modified_ts": pd.NaT, "closed": closed,
-                             "lost_reason": reason or "(Chưa ghi lý do)", "link": link(did)})
+                             "lost_reason": reason or "(Chưa ghi lý do)", "link": link(did),
+                             "created": it[5] if len(it) > 5 and it[5] else None})
     df = pd.DataFrame(rows, columns=DEAL_ALL_COLS)
     cm = snap.get("dcm") or {}
     df["comments"] = df["id"].map(lambda i: cm.get(str(i)) or [])
@@ -1612,7 +1614,7 @@ def hara_href(target_url: str, roster: pd.DataFrame) -> str:
     return "javascript:" + quote(js, safe="()[]{}=;:,.'!*+/?&<>|-_~@$")
 
 
-BOOKMARKLET_VERSION = 22  # tăng mỗi khi đổi nút → dashboard nhắc cài lại nút
+BOOKMARKLET_VERSION = 23  # tăng mỗi khi đổi nút → dashboard nhắc cài lại nút
 
 
 def bookmarklet_href(target_url: str, roster: pd.DataFrame) -> str:
@@ -2136,7 +2138,8 @@ def demo_data(d_start: date, d_end: date) -> dict:
     rows_ += [{"id": r.id, "sale": r.sale, "title": r.title, "status": "won", "stage": "Won", "amount": r.amount,
                "modified_ts": pd.NaT, "closed": r.day, "lost_reason": "", "link": ""} for r in out["won_list"].itertuples()]
     rows_ += [{"id": str(20000 + i), "sale": s_, "title": f"Haravan x {c}", "status": "lost", "stage": "Lost",
-               "amount": 0.0, "modified_ts": pd.NaT, "closed": today, "lost_reason": "Giá cao", "link": ""}
+               "amount": 0.0, "modified_ts": pd.NaT, "closed": today, "lost_reason": "Giá cao", "link": "",
+               "created": today - timedelta(days=3 + 9 * i)}
               for i, (s_, c) in enumerate(zip(DEMO_SALES, DEMO_CLIENTS[::-1]))]
     out["deal_all"] = pd.DataFrame(rows_, columns=DEAL_ALL_COLS)
     return out
@@ -3326,26 +3329,35 @@ def _deal_lost_section(s_pick: str, kw_: str):
     if _snap is not None and not _snap.get("lostField"):
         st.warning("Chưa tìm thấy trường **lý do Lost** của deal trên Bitrix24. Điền vào Secrets, mục `[bitrix24]`: "
                    '`lost_reason_field = "Tên trường"`, rồi cài lại nút Cập nhật Bitrix.')
-    c1, c2 = st.columns([1, 2])
+    c0, c1, c2 = st.columns([1, 1, 1.4])
+    basis = c0.segmented_control("Lọc thời gian theo", ["Ngày Lost", "Ngày tạo deal"], default="Ngày Lost",
+                                 key="dl_basis") or "Ngày Lost"
     t_opts = ["Tháng này", "Tháng trước", "Tuần này", "Tuần trước", "Hôm nay", "Hôm qua", "Quý này",
               "Tất cả thời gian", "Tùy chọn khoảng ngày"]
-    t_mode = c1.selectbox("📅 Ngày Lost (ngày đóng deal)", t_opts, key="dl_time")
+    t_mode = c1.selectbox(f"📅 {basis}", t_opts, key="dl_time")
     da = data.get("deal_all", pd.DataFrame(columns=DEAL_ALL_COLS))
     lost = da[da["status"] == "lost"].copy() if not da.empty else pd.DataFrame(columns=DEAL_ALL_COLS)
     per_deal = not lost.empty
     if not per_deal:   # dữ liệu nút cũ: chỉ có số đếm, không có từng deal
         agg = data.get("deal_lost", pd.DataFrame(columns=DEAL_LOST_COLS))
         lost = agg.rename(columns={"reason": "lost_reason"}).assign(title="", id="", amount=0.0, link="", comments=None)
-    lost["closed"] = lost["closed"].map(lambda x: x if isinstance(x, date) else
-                                        (pd.to_datetime(x, errors="coerce").date() if x else None))
+    if "created" not in lost:
+        lost["created"] = None
+    for c_ in ("closed", "created"):
+        lost[c_] = lost[c_].map(lambda x: x if isinstance(x, date) else
+                                (pd.to_datetime(x, errors="coerce").date() if x and not pd.isna(x) else None))
+    dcol = "closed" if basis == "Ngày Lost" else "created"
+    if dcol == "created" and per_deal and lost["created"].isna().all():
+        st.info("Lọc theo ngày tạo deal cần dữ liệu mới: leader cài lại nút **📥 Cập nhật Bitrix** "
+                f"(phiên bản {BOOKMARKLET_VERSION}) rồi bấm trên Bitrix24.")
     if t_mode != "Tất cả thời gian":
         rng_ = None
         if t_mode == "Tùy chọn khoảng ngày":
             rng_ = c1.date_input("Từ ngày – Đến ngày", value=(now.date() - timedelta(days=30), now.date()),
                                  format="DD/MM/YYYY", key="dl_range")
         t0_, t1_ = period_range(t_mode, now.date(), rng_)
-        lost = lost[lost["closed"].map(lambda x: isinstance(x, date) and t0_ <= x <= t1_).astype(bool)]
-        c1.caption(f"Deal Lost từ {t0_:%d/%m/%Y} đến {t1_:%d/%m/%Y}")
+        lost = lost[lost[dcol].map(lambda x: isinstance(x, date) and t0_ <= x <= t1_).astype(bool)]
+        c1.caption(f"Deal {'Lost' if dcol == 'closed' else 'tạo'} từ {t0_:%d/%m/%Y} đến {t1_:%d/%m/%Y}")
     if s_pick != "Tất cả":
         lost = lost[lost["sale"] == s_pick]
     kws_ = [_plain(x) for x in str(kw_ or "").split(",") if _plain(x)]
@@ -3397,20 +3409,21 @@ def _deal_lost_section(s_pick: str, kw_: str):
     st.caption(f"Tổng giá trị: **{fmt_vnd(pd.to_numeric(lst['amount'], errors='coerce').fillna(0).sum())}** · "
                "rê chuột vào ô **Comment gần nhất** để xem lịch sử comment trên deal")
     show_sale = lst["sale"].nunique() > 1
-    hdr = (["Ngày Lost"] + (["Sale"] if show_sale else []) + ["Tên deal", "Số tiền (₫)", "Lý do Lost",
-                                                              "Comment gần nhất"])
-    cls = ["nw"] + (["nw"] if show_sale else []) + ["w3", "n", "w1", "c"]
+    hdr = (["Ngày tạo", "Ngày Lost"] + (["Sale"] if show_sale else []) + ["Tên deal", "Số tiền (₫)", "Lý do Lost",
+                                                                          "Comment gần nhất"])
+    cls = ["nw", "nw"] + (["nw"] if show_sale else []) + ["w3", "n", "w1", "c"]
     rows = []
     for r in lst.itertuples(index=False):
         title_ = escape(str(r.title or ""))
         name = f'<a href="{escape(r.link)}" target="_blank">{title_} ↗</a>' if r.link else title_
         amt = pd.to_numeric(r.amount, errors="coerce")
-        rows.append([f"{r.closed:%d/%m/%y}" if isinstance(r.closed, date) else ""]
+        rows.append([f"{r.created:%d/%m/%y}" if isinstance(r.created, date) else "—",
+                     f"{r.closed:%d/%m/%y}" if isinstance(r.closed, date) else ""]
                     + ([escape(str(r.sale))] if show_sale else [])
                     + [name, "" if pd.isna(amt) else f"{amt:,.0f}".replace(",", "."), escape(str(r.reason)),
                        comment_cell(r.comments)])
     st.html(pop_table(hdr, rows, cls))
-    out = pd.DataFrame({"Ngày Lost": lst["closed"], "Sale": lst["sale"], "Tên deal": lst["title"],
+    out = pd.DataFrame({"Ngày tạo deal": lst["created"], "Ngày Lost": lst["closed"], "Sale": lst["sale"], "Tên deal": lst["title"],
                         "Số tiền (₫)": lst["amount"], "Lý do Lost": lst["reason"],
                         "Comment gần nhất": lst["comments"].map(fmt_comments), "Link deal": lst["link"]})
     st.download_button("⬇️ Tải danh sách deal Lost (CSV)", out.to_csv(index=False).encode("utf-8-sig"),
