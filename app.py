@@ -3267,6 +3267,8 @@ def _deal_open_section():
     if not cells:
         return kw_, s_pick
     r_i, col_ = cells[0][0], cells[0][1]
+    if int(r_i) >= len(tbl) or (col_ not in tbl.columns):   # lựa chọn cũ không còn sau khi đổi bộ lọc
+        return kw_, s_pick
     sale_ = tbl.iloc[int(r_i)]["Sale"]
     if col_ == "Sale":
         col_ = "Tổng"
@@ -3317,6 +3319,67 @@ def _deal_open_section():
     st.download_button("⬇️ Tải danh sách deal (CSV)", view.to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"deal_ton_chi_tiet_{now:%Y%m%d}.csv", mime="text/csv", key="do_list_dl")
     return kw_, s_pick
+
+
+# ── Bảng HTML bấm được (tiêu đề dài tự xuống dòng) — component nhỏ, không cần build frontend ─────────────────
+_CLICK_TABLE_HTML = r"""<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;background:transparent;font-family:"Source Sans Pro","Source Sans 3",sans-serif;font-size:14px}
+.wrap{overflow-x:auto;border:1px solid rgba(49,51,63,.12);border-radius:8px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid rgba(49,51,63,.1);border-right:1px solid rgba(49,51,63,.06)}
+th{font-weight:600;color:rgb(49,51,63);background:rgba(240,242,246,.8);vertical-align:bottom;text-align:left;
+   white-space:normal;min-width:78px;max-width:150px;line-height:1.3}
+th:first-child,td:first-child{position:sticky;left:0;background:white;z-index:1;white-space:nowrap;min-width:150px}
+th:first-child{background:rgb(244,245,248)}
+td{text-align:right;color:rgb(49,51,63)}
+td:first-child{text-align:left}
+td.c{color:rgb(28,131,225);font-weight:700;cursor:pointer}
+td.c:hover{background:rgba(28,131,225,.1)}
+td.z{color:rgba(128,128,128,.4)}
+td.tot,th.tot{background:rgba(255,193,7,.22);font-weight:700}
+tr.sum td{font-weight:700;background:rgba(62,180,137,.18)}
+tr.sum td:first-child{background:rgb(220,240,232)}
+td.sel{outline:2px solid rgb(28,131,225);outline-offset:-2px;background:rgba(28,131,225,.12)}
+</style></head><body><div class="wrap" id="w"></div><script>
+const send=(type,o)=>window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},o),"*");
+let last="";
+window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;const a=d.args||{};
+ if(a.html!==last){last=a.html;document.getElementById("w").innerHTML=a.html;
+  document.querySelectorAll("td.c").forEach(td=>td.onclick=()=>{document.querySelectorAll("td.sel").forEach(x=>x.classList.remove("sel"));
+   td.classList.add("sel");send("streamlit:setComponentValue",{value:{r:td.dataset.r,c:td.dataset.c,t:Date.now()},dataType:"json"});});}
+ send("streamlit:setFrameHeight",{height:document.body.scrollHeight+4});});
+send("streamlit:componentReady",{apiVersion:1});
+</script></body></html>"""
+
+
+@st.cache_resource
+def _click_table_component():
+    import os
+    import tempfile
+    import streamlit.components.v1 as components
+
+    d = os.path.join(tempfile.gettempdir(), "sd_click_table_v1")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write(_CLICK_TABLE_HTML)
+    return components.declare_component("sd_click_table", path=d)
+
+
+def click_table(pv: pd.DataFrame, first: str, total_col: str, key: str):
+    """Bảng số: tiêu đề hiện đủ chữ (xuống dòng); bấm ô số > 0 → trả về {'r': giá trị cột đầu, 'c': tên cột}."""
+    cols = list(pv.columns)
+    head = "".join(f'<th class="{"tot" if c == total_col else ""}">{escape(str(c))}</th>' for c in cols)
+    body = []
+    for _, r in pv.iterrows():
+        rv = str(r[first])
+        tds = [f"<td>{escape(rv)}</td>"]
+        for c in cols[1:]:
+            v = int(r[c]) if not pd.isna(r[c]) else 0
+            cls = ("c" if v else "z") + (" tot" if c == total_col else "")
+            tds.append(f'<td class="{cls}" data-r="{escape(rv)}" data-c="{escape(str(c))}">{v if v else ""}</td>')
+        body.append(f'<tr class="{"sum" if rv == "TỔNG" else ""}">' + "".join(tds) + "</tr>")
+    html_ = f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+    return _click_table_component()(html=html_, key=key, default=None)
 
 
 def _deal_lost_section(s_pick: str, kw_: str):
@@ -3372,29 +3435,18 @@ def _deal_lost_section(s_pick: str, kw_: str):
     lost["reason"] = lost["lost_reason"].fillna("").astype(str).str.strip().replace("", "(Chưa ghi lý do)")
     pv = _reason_table(lost[["sale", "reason", "n"]], "Lost")
     reasons_ = [c for c in pv.columns if c not in ("Sale", "Lost")]
-    sty = (pv.style
-           .set_properties(subset=["Lost"], **{"background-color": "rgba(255, 193, 7, 0.22)", "font-weight": "bold"})
-           .apply(lambda r: ["font-weight: bold; background-color: rgba(62, 180, 137, 0.18)"] * len(r)
-                  if r["Sale"] == "TỔNG" else [""] * len(r), axis=1)
-           .map(lambda v: ("color: rgb(28, 131, 225); font-weight: 700;" if per_deal else "") if v
-                else "color: rgba(128, 128, 128, 0.35);", subset=["Lost"] + reasons_)
-           .format(lambda v: f"{v:,}" if v else "", subset=reasons_))
     if per_deal:
         st.info("Bấm vào **ô số màu xanh** để xem danh sách deal Lost ngay bên dưới bảng.", icon=":material/touch_app:")
-    ev = st.dataframe(sty, hide_index=True, width="stretch", key="dl_table",
-                      on_select="rerun" if per_deal else "ignore", selection_mode="single-cell",
-                      column_config={"Sale": st.column_config.TextColumn(pinned=True),
-                                     **{c: st.column_config.NumberColumn(c, help=c, width="small") for c in reasons_}})
+    picked = click_table(pv, "Sale", "Lost", key=f"dl_click_{basis}_{t_mode}_{s_pick}_{kw_}")
     st.download_button("⬇️ Tải bảng lý do Lost (CSV)", pv.to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"ly_do_lost_{now:%Y%m%d}.csv", mime="text/csv", key="dl_dl")
     if not per_deal:
         st.info("Danh sách từng deal Lost cần dữ liệu mới: leader cài lại nút **📥 Cập nhật Bitrix** rồi bấm trên Bitrix24.")
         return
-    cells = list(getattr(getattr(ev, "selection", None), "cells", []) or [])
-    if not cells:
+    if not picked or picked.get("r") not in set(pv["Sale"]):
         return
-    r_i, col_ = cells[0][0], cells[0][1]
-    sale_ = pv.iloc[int(r_i)]["Sale"]
+    sale_, col_ = picked["r"], picked["c"]
+    r_i = picked.get("t", 0)
     lst = lost if sale_ == "TỔNG" else lost[lost["sale"] == sale_]
     if col_ not in ("Sale", "Lost"):
         lst = lst[lst["reason"] == col_]
