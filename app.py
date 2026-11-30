@@ -3393,8 +3393,8 @@ def _deal_lost_section(s_pick: str, kw_: str):
         st.warning("Chưa tìm thấy trường **lý do Lost** của deal trên Bitrix24. Điền vào Secrets, mục `[bitrix24]`: "
                    '`lost_reason_field = "Tên trường"`, rồi cài lại nút Cập nhật Bitrix.')
     c0, c1, c2 = st.columns([1, 1, 1.4])
-    basis = c0.segmented_control("Lọc thời gian theo", ["Ngày Lost", "Ngày tạo deal"], default="Ngày Lost",
-                                 key="dl_basis") or "Ngày Lost"
+    basis = c0.segmented_control("Lọc thời gian theo", ["Ngày tạo deal", "Ngày Lost"], default="Ngày tạo deal",
+                                 key="dl_basis") or "Ngày tạo deal"
     t_opts = ["Tháng này", "Tháng trước", "Tuần này", "Tuần trước", "Hôm nay", "Hôm qua", "Quý này",
               "Tất cả thời gian", "Tùy chọn khoảng ngày"]
     t_mode = c1.selectbox(f"📅 {basis}", t_opts, key="dl_time")
