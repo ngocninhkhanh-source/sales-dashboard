@@ -656,9 +656,9 @@ const L=await all('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,'>=DATE_CREATE':iso}
 L.forEach(x=>add(name,String(x.DATE_CREATE).slice(0,10),0,1));
 const D=await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,'>=DATE_CREATE':iso},select:['ID','DATE_CREATE','TITLE'],order:{ID:'ASC'}},'deal mới của '+name);
 D.forEach(x=>add(name,String(x.DATE_CREATE).slice(0,10),1,1));dnew[name]=D.map(x=>[String(x.ID),String(x.TITLE||'').slice(0,100),String(x.DATE_CREATE||'')]);
-const W=rdf?[]:await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'S','>=CLOSEDATE':iso},select:['ID','CLOSEDATE','OPPORTUNITY','TITLE','SOURCE_ID'].concat(pkf?[pkf]:[]),order:{ID:'ASC'}},'deal won của '+name);dwon[name]=[];const wl=(x,d)=>dwon[name].push([String(x.ID),String(x.TITLE||''),parseFloat(x.OPPORTUNITY)||0,x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)',d,pkOf(x)]);
+const W=rdf?[]:await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'S','>=CLOSEDATE':iso},select:['ID','CLOSEDATE','OPPORTUNITY','TITLE','SOURCE_ID','DATE_CREATE'].concat(pkf?[pkf]:[]),order:{ID:'ASC'}},'deal won của '+name);dwon[name]=[];const wl=(x,d)=>dwon[name].push([String(x.ID),String(x.TITLE||''),parseFloat(x.OPPORTUNITY)||0,x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)',d,pkOf(x),String(x.DATE_CREATE||'').slice(0,10)]);
 if(!rdf){W.forEach(x=>{const day=String(x.CLOSEDATE).slice(0,10);add(name,day,2,1);add(name,day,3,parseFloat(x.OPPORTUNITY)||0);wl(x,day);});}
-if(rdf){const RV=await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'S',['>='+rdf]:from},select:['ID','OPPORTUNITY',rdf,'TITLE','SOURCE_ID'].concat(pkf?[pkf]:[]),order:{ID:'ASC'}},'doanh thu của '+name);RV.forEach(x=>{const d=String(x[rdf]||'').slice(0,10);if(d){add(name,d,2,1);add(name,d,3,parseFloat(x.OPPORTUNITY)||0);wl(x,d);}});}
+if(rdf){const RV=await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'S',['>='+rdf]:from},select:['ID','OPPORTUNITY',rdf,'TITLE','SOURCE_ID','DATE_CREATE'].concat(pkf?[pkf]:[]),order:{ID:'ASC'}},'doanh thu của '+name);RV.forEach(x=>{const d=String(x[rdf]||'').slice(0,10);if(d){add(name,d,2,1);add(name,d,3,parseFloat(x.OPPORTUNITY)||0);wl(x,d);}});}
 stages[name]={};const m={};
 if(want.length){let LS;try{LS=await fast('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,STATUS_ID:want,'>=DATE_CREATE':mFrom+'T00:00:00+07:00'},select:['ID','STATUS_ID','SOURCE_ID','DATE_CREATE'].concat(rfs).concat(nfs)},'lead theo stage của '+name);}catch(e){if(!rfs.length&&!nfs.length)throw e;warn.push('Không đọc được trường lý do Unqualified / nhu cầu: '+e.message);rfs=[];nfs.length=0;LS=await fast('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,STATUS_ID:want,'>=DATE_CREATE':mFrom+'T00:00:00+07:00'},select:['ID','STATUS_ID','SOURCE_ID','DATE_CREATE']},'lead theo stage của '+name);}
 for(const x of LS){const sn=stName[x.STATUS_ID]||String(x.STATUS_ID);const so=x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)';let rs='';if(rfs.length&&closedIds.includes(x.STATUS_ID)){rs=rfs.map(k=>{const v=x[k];const arr=(Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false);return arr.map(z=>rmaps[k][String(z)]||String(z)).join(', ')||'(Chưa ghi lý do)';});}const nd=[...new Set(nfs.flatMap(k=>{const v=x[k];return (Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false).map(z=>needOf(rmaps[k][String(z)]||String(z)));}).filter(Boolean))].join(', ');const k=JSON.stringify([sn,so,String(x.DATE_CREATE).slice(0,10),rs,nd]);m[k]=(m[k]||0)+1;if(!excl.includes(x.SOURCE_ID)){stages[name][sn]=(stages[name][sn]||0)+1;}}}
@@ -910,7 +910,7 @@ DEAL_OPEN_COLS = ["sale", "stage_id", "stage", "cat", "order", "created", "n", "
 
 NEW_DEAL_COLS = ["sale", "ts", "title", "link"]
 DEAL_ALL_COLS = ["id", "sale", "title", "status", "stage", "amount", "modified_ts", "closed", "lost_reason", "link",
-                 "comments", "created"]
+                 "comments", "created", "package"]
 
 
 COMMENT_EXCLUDE_DEFAULT = ["Đã reset trạng thái deal sau khi Copy deal"]
@@ -1004,6 +1004,8 @@ def deal_all_frame(snap: dict, key2sale) -> pd.DataFrame:
         if key2sale(u):
             for it in items:
                 rows.append({"id": str(it[0]), "sale": key2sale(u), "title": it[1], "status": "won", "stage": "Won",
+                             "created": it[6] if len(it) > 6 and it[6] else None,
+                             "package": it[5] if len(it) > 5 else "",
                              "amount": float(it[2]), "modified_ts": pd.NaT, "closed": it[4], "lost_reason": "",
                              "link": link(it[0])})
     for u, items in (snap.get("dlostList") or {}).items():
@@ -1614,7 +1616,7 @@ def hara_href(target_url: str, roster: pd.DataFrame) -> str:
     return "javascript:" + quote(js, safe="()[]{}=;:,.'!*+/?&<>|-_~@$")
 
 
-BOOKMARKLET_VERSION = 23  # tăng mỗi khi đổi nút → dashboard nhắc cài lại nút
+BOOKMARKLET_VERSION = 24  # tăng mỗi khi đổi nút → dashboard nhắc cài lại nút
 
 
 def bookmarklet_href(target_url: str, roster: pd.DataFrame) -> str:
@@ -2136,6 +2138,7 @@ def demo_data(d_start: date, d_end: date) -> dict:
               "modified_ts": r.modified_ts, "closed": None, "lost_reason": "", "link": "", "comments": r.comments}
              for r in out["deal_open"].itertuples()]
     rows_ += [{"id": r.id, "sale": r.sale, "title": r.title, "status": "won", "stage": "Won", "amount": r.amount,
+               "created": r.day - timedelta(days=12) if isinstance(r.day, date) else None, "package": r.package,
                "modified_ts": pd.NaT, "closed": r.day, "lost_reason": "", "link": ""} for r in out["won_list"].itertuples()]
     rows_ += [{"id": str(20000 + i), "sale": s_, "title": f"Haravan x {c}", "status": "lost", "stage": "Lost",
                "amount": 0.0, "modified_ts": pd.NaT, "closed": today, "lost_reason": "Giá cao", "link": "",
@@ -3204,13 +3207,40 @@ def page_deal_open():
     _deal_lost_section(s_pick, kw_)
 
 
+def _closed_as_open_rows(da: pd.DataFrame) -> pd.DataFrame:
+    """Deal Won / Lost dạng cột như deal_open để gộp chung bảng theo stage."""
+    if da.empty:
+        return pd.DataFrame(columns=DEAL_OPEN_COLS)
+    w = da[da["status"].isin(["won", "lost"])].copy()
+    if w.empty:
+        return pd.DataFrame(columns=DEAL_OPEN_COLS)
+    cr = w["created"].map(lambda x: x if isinstance(x, date) else
+                          (pd.to_datetime(x, errors="coerce").date() if x and not pd.isna(x) else None))
+    cts = pd.to_datetime(cr.map(lambda x: x.isoformat() if isinstance(x, date) else None), errors="coerce")
+    return pd.DataFrame({
+        "sale": w["sale"].values, "stage_id": w["status"].str.upper().values,
+        "stage": w["status"].map({"won": "Won", "lost": "Lost"}).values, "cat": "",
+        "order": w["status"].map({"won": 900, "lost": 901}).values, "created": cr.values, "n": 1,
+        "amount": pd.to_numeric(w["amount"], errors="coerce").fillna(0).values, "id": w["id"].astype(str).values,
+        "title": w["title"].values, "created_ts": (cts.dt.tz_localize(TZ) + pd.Timedelta(hours=9)).values,
+        "link": w["link"].values, "package": w["package"].fillna("").values if "package" in w else "",
+        "modified_ts": pd.NaT, "comments": w["comments"].values if "comments" in w else None,
+    }, columns=DEAL_OPEN_COLS)
+
+
 def _deal_open_section():
     d = data.get("deal_open", pd.DataFrame(columns=DEAL_OPEN_COLS))
+    wl_ = _closed_as_open_rows(data.get("deal_all", pd.DataFrame(columns=DEAL_ALL_COLS)))
+    if not wl_.empty:
+        d = pd.concat([d, wl_], ignore_index=True)
+        for c_ in ("created_ts", "modified_ts"):
+            d[c_] = pd.to_datetime(d[c_], errors="coerce", utc=True).dt.tz_convert(TZ)
     _snap = globals().get("snap")
     if _snap is not None and "dopen" not in _snap:
         st.warning("Cần dữ liệu mới: leader cài lại nút **📥 Cập nhật Bitrix** (trang Cập nhật Bitrix) rồi bấm trên Bitrix24.")
         return "", "Tất cả"
-    st.caption("Deal **đang xử lý** (chưa Won / Lost) hiện nằm ở từng stage trên Bitrix24, tại thời điểm bấm nút cập nhật.")
+    st.caption("Deal **đang xử lý** ở từng stage trên Bitrix24 (tại thời điểm bấm nút cập nhật), kèm deal đã **Won** "
+               "và **Lost**. Cột **Đang mở** = tổng các stage chưa đóng.")
     c1, c2, c3 = st.columns([1, 1, 1])
     s_pick = c1.selectbox("🔍 Lọc theo Sale", ["Tất cả"] + list(lb["sale"]), key="do_sale")
     kw_ = c3.text_input("🔤 Tên deal có chứa", key="do_title_kw", placeholder="vd. T11",
@@ -3234,16 +3264,21 @@ def _deal_open_section():
         d = d[d["created"].map(lambda x: isinstance(x, date) and t0_ <= x <= t1_).astype(bool)]
         c2.caption(f"Deal tạo từ {t0_:%d/%m/%Y} đến {t1_:%d/%m/%Y}")
     if d.empty:
-        st.info("Không có deal tồn nào với bộ lọc hiện tại.")
+        st.info("Không có deal nào với bộ lọc hiện tại.")
         return kw_, s_pick
+    d["order"] = pd.to_numeric(d["order"], errors="coerce").fillna(500)
     order = (d[["stage", "order"]].sort_values("order").drop_duplicates("stage")["stage"].tolist())  # mọi pipeline
-    k = st.columns(min(len(order), 6) or 1)
-    for i_, stg in enumerate(order[:6]):
+    open_ = [x for x in order if x not in ("Won", "Lost")]
+    closed_ = [x for x in ("Won", "Lost") if x in order]
+    k = st.columns(min(len(order), 8) or 1)
+    for i_, stg in enumerate(order[:8]):
         k[i_].metric(stg, fmt_int(d.loc[d["stage"] == stg, "n"].sum()))
     rows = [s_ for s_ in lb["sale"] if s_ in set(d["sale"])]
     tbl = (d.pivot_table(index="sale", columns="stage", values="n", aggfunc="sum", fill_value=0)
            .reindex(index=rows, columns=order, fill_value=0))
-    tbl["Tổng"] = tbl.sum(axis=1)
+    if closed_:
+        tbl.insert(len(open_), "Đang mở", tbl[open_].sum(axis=1))
+    tbl["Tổng"] = tbl.sum(axis=1) - (tbl["Đang mở"] if "Đang mở" in tbl else 0)
     if len(tbl) > 1:
         tbl.loc["TỔNG"] = tbl.sum()
     tbl = tbl.reset_index().rename(columns={"sale": "Sale", "index": "Sale"})
@@ -3257,6 +3292,10 @@ def _deal_open_section():
            # số bấm được: chữ xanh như link; ô 0 làm mờ
            .map(lambda v: "color: rgb(28, 131, 225); font-weight: 700;" if v else "color: rgba(128, 128, 128, 0.55);",
                 subset=num))
+    for c_, bg_ in (("Đang mở", "rgba(59, 130, 246, 0.10)"), ("Won", "rgba(34, 197, 94, 0.14)"),
+                    ("Lost", "rgba(239, 68, 68, 0.12)")):
+        if c_ in tbl.columns:
+            sty = sty.set_properties(subset=[c_], **{"background-color": bg_})
     st.info("Bấm vào **ô số màu xanh** để xem danh sách deal ngay bên dưới bảng.", icon=":material/touch_app:")
     ev = st.dataframe(sty, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
                       key="do_table", column_config={"Sale": st.column_config.TextColumn(pinned=True)})
@@ -3275,11 +3314,13 @@ def _deal_open_section():
     lst = d.copy()
     if sale_ != "TỔNG":
         lst = lst[lst["sale"] == sale_]
-    if col_ != "Tổng":
+    if col_ == "Đang mở":
+        lst = lst[~lst["stage"].isin(["Won", "Lost"])]
+    elif col_ != "Tổng":
         lst = lst[lst["stage"] == col_]
     who = "cả team" if sale_ == "TỔNG" else sale_
-    where = "tất cả stage" if col_ == "Tổng" else f"stage **{col_}**"
-    st.subheader(f"📋 {int(lst['n'].sum())} deal tồn — {who} · {where}", anchor="ds-deal-ton")
+    where = ("tất cả stage" if col_ == "Tổng" else "đang mở" if col_ == "Đang mở" else f"stage **{col_}**")
+    st.subheader(f"📋 {int(lst['n'].sum())} deal — {who} · {where}", anchor="ds-deal-ton")
     import streamlit.components.v1 as components
     components.html(  # tự cuộn xuống danh sách mỗi lần bấm ô khác (nonce đổi theo ô được chọn)
         f"""<script>/*{r_i}-{col_}*/setTimeout(()=>{{const e=window.parent.document.getElementById('ds-deal-ton');
