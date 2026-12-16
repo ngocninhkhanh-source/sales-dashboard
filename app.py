@@ -634,8 +634,9 @@ const cfs=['UTM_CAMPAIGN','UTM_SOURCE','UTM_MEDIUM','SOURCE_DESCRIPTION'].filter
 for(const k of Object.keys(lf)){if(k.indexOf('UF_CRM')!==0||cfs.includes(k))continue;const z=nrm(lab(k));if(/ (camp|campaign|chien dich) /.test(z)||[].concat(C.campField||[]).some(n=>nrm(n)===z))cfs.push(k);}
 const ifs=['TITLE','COMMENTS'].concat(nfs).filter(k=>lf[k]||k==='TITLE');
 for(const k of Object.keys(lf)){if(k.indexOf('UF_CRM')!==0||ifs.includes(k)||rfs.includes(k))continue;const z=nrm(lab(k));if(/ (quan tam|dich vu|nhu cau|giai phap|noi dung tu van|san pham|nhu cau giai phap) /.test(z)||[].concat(C.gbField||[]).some(n=>nrm(n)===z))ifs.push(k);}
+const gbr=[...new Set([].concat(C.gbReason||[]).map(pickU).filter(Boolean).concat(Object.keys(lf).filter(k=>k.indexOf('UF_CRM')===0&&score(k)>=3).sort((a,b)=>score(b)-score(a))).concat(rfs))].slice(0,4);
 const rmaps={};
-for(const k of [...new Set(rfs.concat(nfs).concat(ifs.filter(q=>q.indexOf('UF_CRM')===0)).concat(cfs.filter(q=>q.indexOf('UF_CRM')===0)))]){const q=lf[k]||{};const mp={};for(const it of (q.items||[])){mp[String(it.ID)]=String(it.VALUE).trim();}
+for(const k of [...new Set(rfs.concat(nfs).concat(ifs.filter(q=>q.indexOf('UF_CRM')===0)).concat(cfs.filter(q=>q.indexOf('UF_CRM')===0)).concat(gbr))]){const q=lf[k]||{};const mp={};for(const it of (q.items||[])){mp[String(it.ID)]=String(it.VALUE).trim();}
 if(q.type==='crm_status'&&q.statusType){const r=(await call('crm.status.list',{filter:{ENTITY_ID:q.statusType}}).catch(()=>({}))).result||[];for(const it of r){mp[String(it.STATUS_ID)]=String(it.NAME).trim();}}rmaps[k]=mp;}
 const dateF=Object.keys(df_).filter(k=>k.indexOf('UF_CRM')===0&&['date','datetime'].includes(df_[k].type));
 let rdf='';
@@ -671,11 +672,11 @@ const W=rdf?[]:await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTI
 if(!rdf){W.forEach(x=>{const day=String(x.CLOSEDATE).slice(0,10);add(name,day,2,1);add(name,day,3,parseFloat(x.OPPORTUNITY)||0);wl(x,day);});}
 if(rdf){const RV=await all('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'S',['>='+rdf]:from},select:['ID','OPPORTUNITY',rdf,'TITLE','SOURCE_ID','DATE_CREATE'].concat(pkf?[pkf]:[]),order:{ID:'ASC'}},'doanh thu của '+name);RV.forEach(x=>{const d=String(x[rdf]||'').slice(0,10);if(d){add(name,d,2,1);add(name,d,3,parseFloat(x.OPPORTUNITY)||0);wl(x,d);}});}
 stages[name]={};const m={};
-if(want.length){let LS;try{LS=await fast('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,STATUS_ID:want,'>=DATE_CREATE':mFrom+'T00:00:00+07:00'},select:[...new Set(['ID','STATUS_ID','SOURCE_ID','DATE_CREATE'].concat(rfs).concat(nfs).concat(ifs).concat(cfs))]},'lead theo stage của '+name);}catch(e){if(!rfs.length&&!nfs.length)throw e;warn.push('Không đọc được trường lý do Unqualified / nhu cầu: '+e.message);rfs=[];nfs.length=0;LS=await fast('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,STATUS_ID:want,'>=DATE_CREATE':mFrom+'T00:00:00+07:00'},select:['ID','STATUS_ID','SOURCE_ID','DATE_CREATE']},'lead theo stage của '+name);}
+if(want.length){let LS;try{LS=await fast('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,STATUS_ID:want,'>=DATE_CREATE':mFrom+'T00:00:00+07:00'},select:[...new Set(['ID','STATUS_ID','SOURCE_ID','DATE_CREATE'].concat(rfs).concat(nfs).concat(ifs).concat(cfs).concat(gbr))]},'lead theo stage của '+name);}catch(e){if(!rfs.length&&!nfs.length)throw e;warn.push('Không đọc được trường lý do Unqualified / nhu cầu: '+e.message);rfs=[];nfs.length=0;LS=await fast('crm.lead.list',{filter:{ASSIGNED_BY_ID:u,STATUS_ID:want,'>=DATE_CREATE':mFrom+'T00:00:00+07:00'},select:['ID','STATUS_ID','SOURCE_ID','DATE_CREATE']},'lead theo stage của '+name);}
 for(const x of LS){const sn=stName[x.STATUS_ID]||String(x.STATUS_ID);const so=x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)';let rs='';if(rfs.length&&closedIds.includes(x.STATUS_ID)){rs=rfs.map(k=>{const v=x[k];const arr=(Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false);return arr.map(z=>rmaps[k][String(z)]||String(z)).join(', ')||'(Chưa ghi lý do)';});}const nd=[...new Set(nfs.flatMap(k=>{const v=x[k];return (Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false).map(z=>needOf(rmaps[k][String(z)]||String(z)));}).filter(Boolean))].join(', ');const k=JSON.stringify([sn,so,String(x.DATE_CREATE).slice(0,10),rs,nd]);m[k]=(m[k]||0)+1;
 if(gbKw.length){const vv=k_=>{const v=x[k_];return (Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false).map(z=>(rmaps[k_]&&rmaps[k_][String(z)])||String(z)).join(', ');};
 const parts=ifs.map(vv).filter(Boolean).map(t=>t.replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());const hay=nrm(parts.join(' | '));
-if(gbKw.some(w=>hay.indexOf(w)>=0)){const hit=parts.find(t=>gbKw.some(w=>nrm(t).indexOf(w)>=0))||'';(gb[name]=gb[name]||[]).push([String(x.ID),String(x.TITLE||'').slice(0,100),sn,String(x.DATE_CREATE).slice(0,10),so,cfs.map(vv),hit.slice(0,220),Array.isArray(rs)?rs.filter(z=>z&&z!=='(Chưa ghi lý do)'):[]]);}}if(!excl.includes(x.SOURCE_ID)){stages[name][sn]=(stages[name][sn]||0)+1;}}}
+if(gbKw.some(w=>hay.indexOf(w)>=0)){const hit=parts.find(t=>gbKw.some(w=>nrm(t).indexOf(w)>=0))||'';(gb[name]=gb[name]||[]).push([String(x.ID),String(x.TITLE||'').slice(0,100),sn,String(x.DATE_CREATE).slice(0,10),so,cfs.map(vv),hit.slice(0,220),[...new Set(gbr.map(vv).filter(Boolean))]]);}}if(!excl.includes(x.SOURCE_ID)){stages[name][sn]=(stages[name][sn]||0)+1;}}}
 ldet[name]=Object.entries(m).map(([k,v])=>JSON.parse(k).concat([v]));
 try{const DO=await fast('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC_ID:'P'},select:['ID','TITLE','STAGE_ID','CATEGORY_ID','DATE_CREATE','DATE_MODIFY','OPPORTUNITY'].concat(pkf?[pkf]:[])},'deal tồn của '+name);dopen[name]=DO.map(x=>[String(x.ID),String(x.TITLE||'').slice(0,120),String(x.STAGE_ID),String(x.CATEGORY_ID||'0'),String(x.DATE_CREATE||''),parseFloat(x.OPPORTUNITY)||0,pkOf(x),String(x.DATE_MODIFY||'')]);}catch(e){dopen[name]=[];warn.push('Deal tồn của '+name+': '+e.message);}
 if(C.calls!==false){calls[name]={};const ct=C.callTypes||[];const addc=(d,sec)=>{if(!d)return;const c=calls[name][d]||(calls[name][d]=[0,0]);c[0]++;c[1]+=sec;};
@@ -685,12 +686,20 @@ try{const LD=await fast('crm.deal.list',{filter:{ASSIGNED_BY_ID:u,STAGE_SEMANTIC
 const lm={};dlostList[name]=[];for(const x of LD){const so=x.SOURCE_ID?(srcName[x.SOURCE_ID]||String(x.SOURCE_ID)):'(Không có nguồn)';let rs='';if(lrf){const v=x[lrf];const arr=(Array.isArray(v)?v:[v]).filter(z=>z!==null&&z!==undefined&&z!==''&&z!==false);rs=arr.map(z=>lmap[String(z)]||String(z)).join(', ');}dlostList[name].push([String(x.ID),String(x.TITLE||'').slice(0,100),String(x.CLOSEDATE||'').slice(0,10),rs,parseFloat(x.OPPORTUNITY)||0,String(x.DATE_CREATE||'').slice(0,10)]);const k=JSON.stringify([so,String(x.CLOSEDATE).slice(0,10),rs||'(Chưa ghi lý do)']);lm[k]=(lm[k]||0)+1;}
 dlost[name]=Object.entries(lm).map(([k,v])=>JSON.parse(k).concat([v]));}catch(e){dlost[name]=[];warn.push('Deal Lost của '+name+': '+e.message);}
 }
-const gbDeal={};const gbIds=[...new Set(Object.values(gb).flat().map(r=>r[0]))];
-if(gbIds.length){try{const dsn={};for(const z of dstages)dsn[z[0]]=z[1];
-for(let i=0;i<gbIds.length;i+=50){say('Đang nối lead Google Business với deal: '+Math.min(i+50,gbIds.length)+' / '+gbIds.length);
-const GD=await all('crm.deal.list',{filter:{LEAD_ID:gbIds.slice(i,i+50)},select:['ID','TITLE','STAGE_ID','STAGE_SEMANTIC_ID','OPPORTUNITY','LEAD_ID','DATE_MODIFY'],order:{ID:'DESC'}},'deal từ lead Google Business');
-for(const x of GD){(gbDeal[String(x.LEAD_ID)]=gbDeal[String(x.LEAD_ID)]||[]).push([String(x.ID),String(x.TITLE||'').slice(0,120),dsn[x.STAGE_ID]||String(x.STAGE_ID),String(x.STAGE_SEMANTIC_ID||''),parseFloat(x.OPPORTUNITY)||0]);}}}catch(e){warn.push('Nối lead Google Business với deal: '+e.message);}}
-const dcm={};
+const gbDeal={};const gbRows=Object.values(gb).flat();const gbIds=[...new Set(gbRows.map(r=>r[0]))];
+if(gbIds.length){try{const dsn={};for(const z of dstages)dsn[z[0]]=z[1];const qs2=p=>{const q=new URLSearchParams();for(const k in p)enc(q,k,p[k]);return q.toString();};
+const dsel=['ID','TITLE','STAGE_ID','STAGE_SEMANTIC_ID','OPPORTUNITY','LEAD_ID','DATE_MODIFY'];
+const put=(lid,x)=>{const a=gbDeal[lid]=gbDeal[lid]||[];if(!a.some(y=>y[0]===String(x.ID)))a.push([String(x.ID),String(x.TITLE||'').slice(0,120),dsn[x.STAGE_ID]||(x.STAGE_SEMANTIC_ID==='F'?'Lost':x.STAGE_SEMANTIC_ID==='S'?'Won':String(x.STAGE_ID)),String(x.STAGE_SEMANTIC_ID||''),parseFloat(x.OPPORTUNITY)||0]);};
+const runB=async(cmd)=>{const d=await call('batch',{halt:0,cmd:cmd});return (d.result||{}).result||{};};
+for(let i=0;i<gbIds.length;i+=50){const part=gbIds.slice(i,i+50);const cmd={};say('Đang nối lead Google Business với deal: '+Math.min(i+50,gbIds.length)+' / '+gbIds.length);
+for(const id of part)cmd['d'+id]='crm.deal.list?'+qs2({filter:{LEAD_ID:id},select:dsel,order:{ID:'DESC'}});
+const R=await runB(cmd);for(const id of part)for(const x of (R['d'+id]||[]))put(id,x);await sleep(300);}
+const miss=gbRows.filter(r=>!gbDeal[r[0]]&&r[1]&&/qualif|deal|chuyen|convert/.test(nrm(r[2]))&&!/unqual/.test(nrm(r[2])));
+for(let i=0;i<miss.length;i+=50){const part=miss.slice(i,i+50);const cmd={};
+for(const r of part)cmd['t'+r[0]]='crm.deal.list?'+qs2({filter:{'=TITLE':r[1]},select:dsel,order:{ID:'DESC'}});
+const R=await runB(cmd);for(const r of part)for(const x of (R['t'+r[0]]||[]).slice(0,3))put(r[0],x);await sleep(300);}
+for(const l in gbDeal)gbDeal[l].sort((a,b)=>+b[0]-+a[0]);}catch(e){warn.push('Nối lead Google Business với deal: '+e.message);}}
+const dcm={},lcm={};
 if(C.comments!==false){try{
 const uname={};for(const [uu,nn] of resolved)uname[uu]=nn;
 const clean=t=>String(t||'').replace(/<br\s*\/?>/gi,'\n').replace(/\[\/?[A-Za-z*]+[^\]]*\]/g,'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/[ \t]+/g,' ').replace(/ ?\n[\s]*/g,'\n').trim();
@@ -711,13 +720,21 @@ if(tot>50&&a.length>1&&+a[0].ID<+a[a.length-1].ID){const r=await call('crm.timel
 a.sort((x,y)=>+y.ID-+x.ID);const top=a.map(x=>[String(x.CREATED||''),String(x.AUTHOR_ID||''),clean(x.COMMENT).slice(0,C.commentLen||600)]).filter(x=>x[2]&&!cmSkip(x[2])).slice(0,C.commentN||5);
 if(top.length)dcm[id]=top;}
 await sleep(400);}
-const unk=[...new Set(Object.values(dcm).flat().map(x=>x[1]).filter(x=>x&&!uname[x]))];
+const gl=[...new Set(Object.values(gb).flat().map(r=>r[0]))].slice(0,C.commentMax||1500);
+for(let i=0;i<gl.length;i+=50){const part=gl.slice(i,i+50);const cmd={};
+for(const id of part)cmd['c'+id]='crm.timeline.comment.list?'+qs({filter:{ENTITY_ID:id,ENTITY_TYPE:'lead'},select:sel,order:{ID:'DESC'}});
+say('Đang đọc comment trên lead Google Business: '+Math.min(i+50,gl.length)+' / '+gl.length);
+try{const d=await call('batch',{halt:0,cmd:cmd});const R=(d.result||{}).result||{};
+for(const id of part){const a=(R['c'+id]||[]).slice().sort((x,y)=>+y.ID-+x.ID);const top=a.map(x=>[String(x.CREATED||''),String(x.AUTHOR_ID||''),clean(x.COMMENT).slice(0,C.commentLen||600)]).filter(x=>x[2]&&!cmSkip(x[2])).slice(0,C.commentN||5);if(top.length)lcm[id]=top;}}catch(e){warn.push('Comment trên lead: '+e.message);}
+await sleep(400);}
+const unk=[...new Set(Object.values(dcm).concat(Object.values(lcm)).flat().map(x=>x[1]).filter(x=>x&&!uname[x]))];
 for(let i=0;i<unk.length;i+=50){const cmd={};for(const id of unk.slice(i,i+50))cmd['u'+id]='user.get?'+qs({ID:id});
 try{const d=await call('batch',{halt:0,cmd:cmd});const R=(d.result||{}).result||{};for(const k in R){const u=(R[k]||[])[0];if(u)uname[String(u.ID)]=[u.LAST_NAME,u.SECOND_NAME,u.NAME].filter(Boolean).join(' ').trim();}}catch(e){}}
 for(const id in dcm)dcm[id]=dcm[id].map(x=>[x[0],uname[x[1]]||(x[1]?'User '+x[1]:''),x[2]]);
+for(const id in lcm)lcm[id]=lcm[id].map(x=>[x[0],uname[x[1]]||(x[1]?'User '+x[1]:''),x[2]]);
 if(ids.length>lim.length)warn.push('Chỉ đọc comment của '+lim.length+'/'+ids.length+' deal (deal cập nhật gần nhất trước).');
 }catch(e){warn.push('Không đọc được comment trên deal: '+e.message);}}
-const data={v:16,gb:gb,gbDeal:gbDeal,gbFields:cfs.map(k=>[k,lab(k)]),gbKw:gbKw,dcm:dcm,dlostList:dlostList,dnew:dnew,dopen:dopen,dstages:dstages,dcats:dcats,calls:calls,callSrc:callSrc,dwon:dwon,pkgField:pkf?[pkf,dlab(pkf)]:null,bv:C.bv,warn:warn,ldet:ldet,ldetFrom:mFrom,reasonField:rfs.length?[rfs[0],lab(rfs[0])]:null,reasonFields:rfs.map(k=>[k,lab(k)]),needFields:nfs.map(k=>[k,lab(k)]),needMissing:nMissing,reasonMissing:rMissing,revField:rdf?[rdf,dlab(rdf)]:null,revCands:dateF.map(dlab).slice(0,40),reasonCands:cands.map(lab).slice(0,40),dlost:dlost,lostField:lrf?[lrf,dlab(lrf)]:null,lostCands:dcands.map(dlab).slice(0,40),users:found,unresolved:unresolved,exclSources:C.excl||[],missingSources:missingSrc,allSources:srcs.map(x=>x.NAME),at:Date.now(),from:from,portal:location.host,agg:agg,stages:stages,missing:missing,allStages:sts.map(x=>x.NAME)};
+const data={v:16,gb:gb,gbDeal:gbDeal,lcm:lcm,gbReason:gbr.map(k=>[k,lab(k)]),gbFields:cfs.map(k=>[k,lab(k)]),gbKw:gbKw,dcm:dcm,dlostList:dlostList,dnew:dnew,dopen:dopen,dstages:dstages,dcats:dcats,calls:calls,callSrc:callSrc,dwon:dwon,pkgField:pkf?[pkf,dlab(pkf)]:null,bv:C.bv,warn:warn,ldet:ldet,ldetFrom:mFrom,reasonField:rfs.length?[rfs[0],lab(rfs[0])]:null,reasonFields:rfs.map(k=>[k,lab(k)]),needFields:nfs.map(k=>[k,lab(k)]),needMissing:nMissing,reasonMissing:rMissing,revField:rdf?[rdf,dlab(rdf)]:null,revCands:dateF.map(dlab).slice(0,40),reasonCands:cands.map(lab).slice(0,40),dlost:dlost,lostField:lrf?[lrf,dlab(lrf)]:null,lostCands:dcands.map(dlab).slice(0,40),users:found,unresolved:unresolved,exclSources:C.excl||[],missingSources:missingSrc,allSources:srcs.map(x=>x.NAME),at:Date.now(),from:from,portal:location.host,agg:agg,stages:stages,missing:missing,allStages:sts.map(x=>x.NAME)};
 const b64u=buf=>{let t='';const u8=new Uint8Array(buf);for(let i=0;i<u8.length;i+=8192){t+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));}return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
 const raw=new TextEncoder().encode(JSON.stringify(data));
 let b64;try{const cs=new CompressionStream('deflate-raw');const wr=cs.writable.getWriter();wr.write(raw);wr.close();b64='z'+b64u(await new Response(cs.readable).arrayBuffer());}catch(e){b64=b64u(raw);}
@@ -1636,7 +1653,7 @@ def hara_href(target_url: str, roster: pd.DataFrame) -> str:
     return "javascript:" + quote(js, safe="()[]{}=;:,.'!*+/?&<>|-_~@$")
 
 
-BOOKMARKLET_VERSION = 27  # tăng mỗi khi đổi nút → dashboard nhắc cài lại nút
+BOOKMARKLET_VERSION = 29  # tăng mỗi khi đổi nút → dashboard nhắc cài lại nút
 
 
 def bookmarklet_href(target_url: str, roster: pd.DataFrame) -> str:
@@ -1650,6 +1667,7 @@ def bookmarklet_href(target_url: str, roster: pd.DataFrame) -> str:
            "gbKw": _cfg_list(secret("bitrix24", "gb_keywords", GB_KEYWORDS_DEFAULT)),
            "campField": _cfg_list(secret("bitrix24", "campaign_field", "")),
            "gbField": _cfg_list(secret("bitrix24", "gb_field", "")),
+           "gbReason": _cfg_list(secret("bitrix24", "gb_reason_field", "")),
            "need": _cfg_list(secret("bitrix24", "need_field", NEED_FIELDS_DEFAULT)),
            "needRe": str(secret("bitrix24", "need_regex", "") or ""),
            "revDate": str(secret("bitrix24", "revenue_date_field", "Ngày ghi nhận doanh số") or "Ngày ghi nhận doanh số"),
@@ -3238,6 +3256,7 @@ def gb_frame(snap_: dict | None) -> tuple[pd.DataFrame, list[str]]:
     k2s = globals().get("key2sale_") or (lambda u: u)
     gdeal = snap_.get("gbDeal") or {}
     dcm_ = snap_.get("dcm") or {}
+    lcm_ = snap_.get("lcm") or {}
     rows = []
     for u, items in (snap_.get("gb") or {}).items():
         sale = k2s(u)
@@ -3252,7 +3271,8 @@ def gb_frame(snap_: dict | None) -> tuple[pd.DataFrame, list[str]]:
                  "deal_stage": (d0[2] or "") if d0 else "", "deal_amount": float(d0[4] or 0) if d0 else 0.0,
                  "deal_more": max(len(dl) - 1, 0),
                  "deal_link": f"https://{portal}/crm/deal/details/{d0[0]}/" if d0 and portal else "",
-                 "comments": dcm_.get(str(d0[0])) or [] if d0 else [],"sale": sale, "id": str(lid), "title": title or "", "stage": stage or "", "source": source or "",
+                 "comments": dcm_.get(str(d0[0])) or [] if d0 else [],
+                 "lead_comments": lcm_.get(str(lid)) or [],"sale": sale, "id": str(lid), "title": title or "", "stage": stage or "", "source": source or "",
                  "created": pd.to_datetime(created, errors="coerce").date() if created else None, "hit": hit or "",
                  "link": f"https://{portal}/crm/lead/details/{lid}/" if portal else ""}
             for i, lb_ in enumerate(labels):
@@ -3274,11 +3294,12 @@ def _gb_demo() -> tuple[pd.DataFrame, list[str]]:
                      "hit": "Đang quan tâm Google Business Profile. Tính năng quan tâm nhất: tăng đánh giá",
                      "link": "", "UTM Campaign": camps[int(r_.integers(0, 4))], "UTM Source": "facebook"})
         st_ = rows[-1]["stage"]
-        rows[-1].update({"reason": "", "deal_id": "", "deal_title": "", "deal_stage": "", "deal_amount": 0.0,
+        rows[-1].update({"lead_comments": [], "reason": "", "deal_id": "", "deal_title": "", "deal_stage": "", "deal_amount": 0.0,
                          "deal_more": 0, "deal_link": "", "comments": []})
         if st_ == "Unqualified":
             rows[-1]["reason"] = ["Không có nhu cầu — chỉ hỏi giá", "Ngân sách thấp — Chê giá cao",
-                                  "Không liên lạc được — Gọi 3 lần không nghe"][int(r_.integers(0, 3))]
+                                  "A.4.1. Duplicate do khách đăng ký 1 lần nhiều lead (ShopID khác nhau)"][int(r_.integers(0, 3))]
+            rows[-1]["lead_comments"] = [[f"{now:%Y-%m-%d}T10:15:00+07:00", s_, "Gọi 2 lần, khách nói đã làm GBP với bên khác."]]
         elif st_ == "Qualified":
             rows[-1].update({"deal_id": str(90000 + i), "deal_title": f"Deal GBP {DEMO_CLIENTS[i % len(DEMO_CLIENTS)]}",
                              "deal_stage": ["Đã báo giá", "Demo", "Chờ ký HĐ", "Won"][int(r_.integers(0, 4))],
@@ -3375,9 +3396,10 @@ def page_gb():
         components.html(f"""<script>/*{sel.get('t')}*/setTimeout(()=>{{const e=window.parent.document.getElementById('gb-list');
         if(e)e.scrollIntoView({{behavior:'smooth',block:'start'}});}},250);</script>""", height=0)
     lst = lst.sort_values("created", ascending=False, key=lambda s_: s_.map(lambda x: x or date.min))
-    for c_ in ("reason", "deal_id", "deal_title", "deal_stage", "deal_amount", "deal_more", "deal_link", "comments"):
+    for c_ in ("reason", "deal_id", "deal_title", "deal_stage", "deal_amount", "deal_more", "deal_link", "comments",
+               "lead_comments"):
         if c_ not in lst.columns:
-            lst = lst.assign(**{c_: [[] for _ in range(len(lst))] if c_ == "comments" else
+            lst = lst.assign(**{c_: [[] for _ in range(len(lst))] if c_ in ("comments", "lead_comments") else
                                 (0 if c_ in ("deal_amount", "deal_more") else "")})
     show_rs = lst["reason"].astype(str).str.strip().ne("").any() or lst["stage"].map(
         lambda x: "unqual" in str(x).lower()).any()
@@ -3390,9 +3412,9 @@ def page_gb():
     hdr = ["Ngày tạo", "Sale", "Lead", "Stage", "Camp", "Nguồn"]
     cls = ["nw", "nw", "w3", "w4", "w4", "w4"]
     if show_rs:
-        hdr += ["Lý do Unqualified"]; cls += ["w1"]
+        hdr += ["Lý do Unqualified", "Comment gần nhất (lead)"]; cls += ["w1", "c"]
     if show_dl:
-        hdr += ["Deal", "Stage deal", "Giá trị", "Comment gần nhất"]; cls += ["w3", "w4", "n", "c"]
+        hdr += ["Deal", "Stage deal", "Giá trị", "Comment gần nhất (deal)"]; cls += ["w3", "w4", "n", "c"]
     hdr += ["Nhắc tới Google Business"]; cls += ["w1"]
     rows = []
     for r in lst.itertuples(index=False):
@@ -3403,6 +3425,7 @@ def page_gb():
         if show_rs:
             row.append(escape(str(r.reason)) if r.reason else
                        ('<span class="mut">(Chưa ghi lý do)</span>' if "unqual" in str(r.stage).lower() else ""))
+            row.append(comment_cell(r.lead_comments) if (r.lead_comments or "unqual" in str(r.stage).lower()) else "")
         if show_dl:
             if r.deal_id:
                 dn = escape(str(r.deal_title or r.deal_id))
@@ -3418,12 +3441,13 @@ def page_gb():
         row.append(f'<span title="{escape(h_)}">{escape(h_[:lim_] + ("…" if len(h_) > lim_ else ""))}</span>')
         rows.append(row)
     st.html(pop_table(hdr, rows, cls))
-    lst = lst.assign(last_cm=lst["comments"].map(lambda c: (_cm_rows(c)[0][2] if _cm_rows(c) else "")))
-    out = lst[["created", "sale", "title", "stage", "camp", "source", "reason", "deal_title", "deal_stage",
+    _first = lambda c: (_cm_rows(c)[0][2] if _cm_rows(c) else "")
+    lst = lst.assign(last_cm=lst["comments"].map(_first), last_lcm=lst["lead_comments"].map(_first))
+    out = lst[["created", "sale", "title", "stage", "camp", "source", "reason", "last_lcm", "deal_title", "deal_stage",
                "deal_amount", "last_cm", "hit", "link", "deal_link"]].rename(columns={
         "created": "Ngày tạo", "sale": "Sale", "title": "Lead", "stage": "Stage", "camp": by, "source": "Nguồn",
-        "reason": "Lý do Unqualified", "deal_title": "Deal", "deal_stage": "Stage deal", "deal_amount": "Giá trị deal",
-        "last_cm": "Comment gần nhất", "hit": "Nhắc tới Google Business", "link": "Link lead",
+        "reason": "Lý do Unqualified", "last_lcm": "Comment gần nhất (lead)", "deal_title": "Deal", "deal_stage": "Stage deal", "deal_amount": "Giá trị deal",
+        "last_cm": "Comment gần nhất (deal)", "hit": "Nhắc tới Google Business", "link": "Link lead",
         "deal_link": "Link deal"})
     st.download_button("⬇️ Tải danh sách lead (CSV)", out.to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"google_business_leads_{now:%Y%m%d}.csv", mime="text/csv", key="gb_list_dl")
