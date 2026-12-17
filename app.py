@@ -3720,53 +3720,56 @@ def page_new_services():
     st_order = ["Quan tâm", "Không phản hồi", "Không quan tâm", "Chưa cập nhật"]
     st_cols = [x for x in st_order if x in set(g["status"])] + sorted(set(g["status"]) - set(st_order))
 
-    def funnel(by: str, order: list[str]) -> pd.DataFrame:
-        pv = g.pivot_table(index=by, columns="status", values="row", aggfunc="count", fill_value=0)
-        pv = pv.reindex(columns=st_cols, fill_value=0)
-        pv.insert(0, "Đã mời", pv.sum(axis=1))
-        pv["Hẹn meeting"] = g.groupby(by)["has_meet"].sum().reindex(pv.index).fillna(0).astype(int)
-        pv = pv.reindex([x for x in order if x in pv.index] + [x for x in pv.index if x not in order])
-        pv.loc["TỔNG"] = pv.sum()
-        pv["% Quan tâm"] = [f"{q / m:.0%}" if m else "" for q, m in
-                            zip(pv.get("Quan tâm", pd.Series(0, index=pv.index)), pv["Đã mời"])]
-        return pv
-
     st.info("Bấm vào **ô số màu xanh** để xem danh sách khách ngay bên dưới.", icon=":material/touch_app:")
-    st.subheader("👥 Theo Sale")
-    pv1 = funnel("sale", sales_all).reset_index().rename(columns={"sale": "Sale"})
-    pv1.columns.name = None
-    p1 = click_table(pv1, "Sale", "Đã mời", key=f"ns_c1_{t_mode}_{s_pick}_{svc_pick}_{src_pick}")
-    st.subheader("🧩 Theo Dịch vụ")
-    pv2 = funnel("service", svc_all).reset_index().rename(columns={"service": "Dịch vụ"})
-    pv2.columns.name = None
-    p2 = click_table(pv2, "Dịch vụ", "Đã mời", key=f"ns_c2_{t_mode}_{s_pick}_{svc_pick}_{src_pick}")
-    st.subheader("🔀 Sale × Dịch vụ (số khách đã mời)")
-    pv3 = g.pivot_table(index="sale", columns="service", values="row", aggfunc="count", fill_value=0)
-    pv3 = pv3.reindex(columns=[x for x in svc_all if x in pv3.columns])
-    pv3.insert(0, "Đã mời", pv3.sum(axis=1))
-    pv3 = pv3.reindex([x for x in sales_all if x in pv3.index])
-    pv3.loc["TỔNG"] = pv3.sum()
-    pv3 = pv3.reset_index().rename(columns={"sale": "Sale"})
-    pv3.columns.name = None
-    p3 = click_table(pv3, "Sale", "Đã mời", key=f"ns_c3_{t_mode}_{s_pick}_{svc_pick}_{src_pick}")
+    st.subheader("🔀 Sale × Dịch vụ × Tình trạng")
+    st.caption("Dòng in đậm là tổng của từng Sale; các dòng ↳ bên dưới là từng dịch vụ. Cuối bảng là TỔNG và tổng theo dịch vụ.")
+    cols_ = ["Đã mời"] + st_cols + ["Hẹn meeting"]
 
-    sel, which = None, None
-    for p_, w_ in ((p1, "sale"), (p2, "service"), (p3, "x")):
-        if p_ and (sel is None or p_.get("t", 0) > sel.get("t", 0)):
-            sel, which = p_, w_
+    def _agg(d_: pd.DataFrame) -> dict:
+        o = {"Đã mời": len(d_)}
+        for c_ in st_cols:
+            o[c_] = int((d_["status"] == c_).sum())
+        o["Hẹn meeting"] = int(d_["has_meet"].sum())
+        q_ = o.get("Quan tâm", 0)
+        o["% Quan tâm"] = f"{q_ / len(d_):.0%}" if len(d_) else ""
+        return o
+    recs, keymap, labels, rcls = [], {}, {}, {}
+    zw = "\u200b"
+
+    def _add(key_, label_, sale_, svc_, d_, cls_):
+        recs.append({"Sale / Dịch vụ": key_, **_agg(d_)})
+        keymap[key_], labels[key_], rcls[key_] = (sale_, svc_), label_, cls_
+    for i_, s_ in enumerate([x for x in sales_all if x in set(g["sale"])]):
+        gs = g[g["sale"] == s_]
+        _add(s_, s_, s_, None, gs, "grp")
+        for j_, v_ in enumerate([x for x in svc_all if x in set(gs["service"])]):
+            _add(f"{s_}{zw}{v_}", f"↳ {v_}", s_, v_, gs[gs["service"] == v_], "sub")
+    tot_rec = {"Sale / Dịch vụ": "TỔNG", **_agg(g)}
+    recs.append(tot_rec)
+    keymap["TỔNG"] = (None, None)
+    for v_ in svc_all:
+        gv = g[g["service"] == v_]
+        if len(gv):
+            _add(f"TỔNG{zw}{v_}", f"↳ {v_}", None, v_, gv, "sub")
+    pv0 = pd.DataFrame(recs)[["Sale / Dịch vụ"] + cols_ + ["% Quan tâm"]]
+    p0 = click_table(pv0, "Sale / Dịch vụ", "Đã mời", key=f"ns_c0_{t_mode}_{s_pick}_{svc_pick}_{src_pick}",
+                     labels=labels, row_cls=rcls)
+
+    sel = p0 if p0 and p0.get("r") in keymap else None
     lst, title_ = g, f"Tất cả khách đã mời ({len(g)})"
     if sel:
-        rv, cv = sel.get("r"), sel.get("c")
-        if rv != "TỔNG":
-            lst = lst[lst["service" if which == "service" else "sale"] == rv]
-        if which == "x":
-            if cv not in ("Đã mời", "Sale"):
-                lst = lst[lst["service"] == cv]
-        elif cv == "Hẹn meeting":
+        sale_, svc_ = keymap[sel["r"]]
+        cv = sel.get("c")
+        if sale_:
+            lst = lst[lst["sale"] == sale_]
+        if svc_:
+            lst = lst[lst["service"] == svc_]
+        if cv == "Hẹn meeting":
             lst = lst[lst["has_meet"]]
-        elif cv not in ("Đã mời", "Sale", "Dịch vụ"):
+        elif cv in st_cols:
             lst = lst[lst["status"] == cv]
-        title_ = f"{len(lst)} khách — {'tất cả' if rv == 'TỔNG' else rv}" + ("" if cv in ("Đã mời", "Sale", "Dịch vụ") else f" · {cv}")
+        parts_ = [x for x in (sale_ or "Tất cả Sale", svc_) if x] + ([] if cv == "Đã mời" else [cv])
+        title_ = f"{len(lst)} khách — " + " · ".join(parts_)
     st.subheader(f"📋 {title_}", anchor="ns-list")
     if sel:
         import streamlit.components.v1 as components
@@ -3980,6 +3983,9 @@ td.z{color:rgba(128,128,128,.4)}
 td.tot,th.tot{background:rgba(255,193,7,.22);font-weight:700}
 tr.sum td{font-weight:700;background:rgba(62,180,137,.18)}
 tr.sum td:first-child{background:rgb(220,240,232)}
+tr.grp td{font-weight:700;background:rgba(240,242,246,.75);border-top:2px solid rgba(49,51,63,.12)}
+tr.grp td:first-child{background:rgb(240,242,246)}
+tr.sub td:first-child{padding-left:28px;color:rgb(90,94,110)}
 td.sel{outline:2px solid rgb(28,131,225);outline-offset:-2px;background:rgba(28,131,225,.12)}
 </style></head><body><div class="wrap" id="w"></div><script>
 const send=(type,o)=>window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},o),"*");
@@ -4006,14 +4012,15 @@ def _click_table_component():
     return components.declare_component("sd_click_table", path=d)
 
 
-def click_table(pv: pd.DataFrame, first: str, total_col: str, key: str):
+def click_table(pv: pd.DataFrame, first: str, total_col: str, key: str, labels: dict | None = None,
+                row_cls: dict | None = None):
     """Bảng số: tiêu đề hiện đủ chữ (xuống dòng); bấm ô số > 0 → trả về {'r': giá trị cột đầu, 'c': tên cột}."""
     cols = list(pv.columns)
     head = "".join(f'<th class="{"tot" if c == total_col else ""}">{escape(str(c))}</th>' for c in cols)
     body = []
     for _, r in pv.iterrows():
         rv = str(r[first])
-        tds = [f"<td>{escape(rv)}</td>"]
+        tds = [f"<td>{escape((labels or {}).get(rv, rv))}</td>"]
         for c in cols[1:]:
             if isinstance(r[c], str):
                 tds.append(f'<td class="{"tot" if c == total_col else ""}" style="color:rgba(120,120,120,1)">'
@@ -4022,7 +4029,7 @@ def click_table(pv: pd.DataFrame, first: str, total_col: str, key: str):
             v = int(r[c]) if not pd.isna(r[c]) else 0
             cls = ("c" if v else "z") + (" tot" if c == total_col else "")
             tds.append(f'<td class="{cls}" data-r="{escape(rv)}" data-c="{escape(str(c))}">{v if v else ""}</td>')
-        body.append(f'<tr class="{"sum" if rv == "TỔNG" else ""}">' + "".join(tds) + "</tr>")
+        body.append(f'<tr class="{"sum" if rv == "TỔNG" else (row_cls or {}).get(rv, "")}">' + "".join(tds) + "</tr>")
     html_ = f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
     return _click_table_component()(html=html_, key=key, default=None)
 
