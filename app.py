@@ -2301,7 +2301,7 @@ else:
             problems.append(f"**Bitrix24** — dữ liệu chỉ có từ {snap['from']}; kỳ đang xem bắt đầu sớm hơn.")
     if snap_err and not snap:
         hint = ("Cần **bật Google Drive API** trong Google Cloud và leader vào **🔑 Kết nối Google** đăng nhập lại "
-                "(tick đủ 3 quyền) để lưu dữ liệu Bitrix cho cả team."
+                "(tick đủ tất cả các quyền) để lưu dữ liệu Bitrix cho cả team."
                 if any(k in snap_err for k in ("403", "insufficient", "accessNotConfigured", "has not been used",
                                                "invalid_scope", "SERVICE_DISABLED")) else snap_err)
         problems.append(f"**Bitrix24 (Google Drive)** — {hint}")
@@ -3643,13 +3643,28 @@ def page_new_services():
             rows, how = load_sheet_values(sid, tab)
         except Exception as e:  # noqa: BLE001
             msg = str(e)
-            if "insufficient" in msg.lower() or "scope" in msg.lower() or "403" in msg:
+            lo = msg.lower()
+            m_api = re.search(r"https://console\.developers\.google\.com/apis/api/sheets\.googleapis\.com/overview\?project=\d+", msg)
+            if "has not been used" in lo or "service_disabled" in lo or "is disabled" in lo:
+                st.warning("Dự án Google Cloud của dashboard **chưa bật Google Sheets API**. Mở link dưới, bấm **Enable / "
+                           "Bật**, chờ 1–2 phút rồi bấm **🔄 Đọc lại sheet**.")
+                if m_api:
+                    st.link_button("Bật Google Sheets API", m_api.group(0))
+            elif "insufficient" in lo or "scope" in lo:
                 st.warning("Tài khoản Google của leader **chưa có quyền đọc Google Sheets**. Vào **⚙️ Cài đặt → "
-                           "🔑 Kết nối Google**, kết nối lại một lần (màn hình Google sẽ hỏi thêm quyền *xem bảng tính*), "
-                           "rồi dán `refresh_token` mới vào Secrets.")
-            if "not found" in msg.lower() or "unable to parse range" in msg.lower() or "404" in msg:
+                           "🔑 Kết nối Google**, kết nối lại một lần (tick cả quyền *xem bảng tính*), "
+                           "rồi dán `refresh_token` mới vào Secrets, mục `[google_oauth]`.")
+            elif "caller does not have permission" in lo or "permission_denied" in lo:
+                st.warning("Tài khoản Google của leader **không có quyền xem file sheet này**. Mở sheet → **Chia sẻ** → "
+                           "thêm email leader với quyền *Người xem*.")
+            elif "not found" in lo or "unable to parse range" in lo or "404" in lo:
                 st.warning(f"Không tìm thấy file hoặc tab **{tab}**. Kiểm tra `spreadsheet_id` và `tab` trong `[new_services]`.")
-            with st.expander("Chi tiết lỗi"):
+            else:
+                st.warning("Chưa đọc được Google Sheet — xem chi tiết lỗi bên dưới.")
+            if st.button("🔄 Đọc lại sheet", key="ns_reload_err"):
+                load_sheet_values.clear()
+                st.rerun()
+            with st.expander("Chi tiết lỗi", expanded=True):
                 st.code(msg[:1500])
             return
         g, extra = ns_frame(rows, list(lb["sale"]), today)
@@ -4643,13 +4658,13 @@ def page_won_deals():
 def page_google_connect():
     c = dict(secret("google_oauth") or {})
     st.markdown(
-        "Trang dành cho **leader**: đăng nhập Google 1 lần để dashboard đọc lịch (meeting) và hộp thư "
+        "Trang dành cho **leader**: đăng nhập Google 1 lần để dashboard đọc lịch (meeting), Google Sheet report Sản phẩm mới và hộp thư "
         "(email recap mà Sale CC cho leader). Quyền chỉ đọc. Có thể thu hồi bất cứ lúc nào tại "
         "[myaccount.google.com/permissions](https://myaccount.google.com/permissions).")
     if leader_mode():
         st.success(f"Đang kết nối với hộp thư của leader {c.get('leader_email', '')}. "
                    "Chỉ cần làm lại các bước dưới nếu dashboard báo lỗi `invalid_grant` (mất kết nối).")
-    st.markdown("**Bước 1.** Bấm nút, **chọn tài khoản email công ty của leader** (không chọn gmail cá nhân), tick đủ 2 quyền, bấm **Continue / Tiếp tục**.")
+    st.markdown("**Bước 1.** Bấm nút, **chọn tài khoản email công ty của leader** (không chọn gmail cá nhân), tick **đủ tất cả các quyền** (lịch, hộp thư, file của dashboard, xem bảng tính Google Sheets), bấm **Continue / Tiếp tục**.")
     st.link_button("🔑 Đăng nhập Google (leader)", oauth_login_url(), type="primary")
     st.markdown("**Bước 2.** Google chuyển tới một trang báo lỗi *\"This site can't be reached\"* — "
                 "**đó là bình thường**. Copy toàn bộ địa chỉ trên thanh địa chỉ (bắt đầu bằng `http://localhost`) "
@@ -4926,7 +4941,7 @@ def page_bitrix_update():
         if err:
             st.warning("Chưa lưu được vào Google Drive nên dữ liệu chỉ giữ tạm tới khi app khởi động lại. "
                        f"Chi tiết: `{err}`. Cách sửa: bật **Google Drive API** trong Google Cloud và vào "
-                       "**🔑 Kết nối Google** đăng nhập lại (tick đủ 3 quyền).")
+                       "**🔑 Kết nối Google** đăng nhập lại (tick đủ tất cả các quyền).")
         have = [str(x).strip().lower() for x in snap.get("allStages", [])]
         missing = [x for x in lead_stage_config()[0] if have and x.strip().lower() not in have]
         if missing:
@@ -5031,7 +5046,7 @@ pages = {"Tổng quan": [
     st.Page(page_hara, title="Chỉ số funnel HaraCRM", icon="📊", url_path="funnel-haracrm"),
 ], "Báo cáo": [
     st.Page(page_leads, title="Lead tồn theo stage", icon="🗂️", url_path="lead-ton"),
-    st.Page(page_gb, title="Khách quan tâm Google Business", icon="📍", url_path="google-business"),
+    st.Page(page_gb, title="Report Camp Google Business (RU)", icon="📍", url_path="google-business"),
     st.Page(page_new_services, title="Sản phẩm mới (GG Business, Booking,...)", icon="🆕", url_path="san-pham-moi"),
     st.Page(page_deal_open, title="Deal tồn theo stage", icon="📂", url_path="deal-ton"),
     st.Page(page_meetings, title="Meeting & recap", icon="✉️", url_path="meeting-recap"),
