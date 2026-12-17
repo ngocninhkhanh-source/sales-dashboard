@@ -4020,7 +4020,13 @@ def click_table(pv: pd.DataFrame, first: str, total_col: str, key: str, labels: 
     body = []
     for _, r in pv.iterrows():
         rv = str(r[first])
-        tds = [f"<td>{escape((labels or {}).get(rv, rv))}</td>"]
+        rc = (row_cls or {}).get(rv, "")
+        # style viết thẳng vào ô (không phụ thuộc CSS của component — tránh trình duyệt giữ bản CSS cũ)
+        st0 = {"grp": ' style="font-weight:700;background:rgb(219,234,254);color:rgb(23,78,166);'
+                      'border-left:4px solid rgb(59,130,246)"',
+               "sub": ' style="padding-left:28px;color:rgb(90,94,110)"'}.get(rc, "")
+        tr_st = ' style="background:rgba(219,234,254,.45);font-weight:700"' if rc == "grp" else ""
+        tds = [f"<td{st0}>{escape((labels or {}).get(rv, rv))}</td>"]
         for c in cols[1:]:
             if isinstance(r[c], str):
                 tds.append(f'<td class="{"tot" if c == total_col else ""}" style="color:rgba(120,120,120,1)">'
@@ -4029,7 +4035,7 @@ def click_table(pv: pd.DataFrame, first: str, total_col: str, key: str, labels: 
             v = int(r[c]) if not pd.isna(r[c]) else 0
             cls = ("c" if v else "z") + (" tot" if c == total_col else "")
             tds.append(f'<td class="{cls}" data-r="{escape(rv)}" data-c="{escape(str(c))}">{v if v else ""}</td>')
-        body.append(f'<tr class="{"sum" if rv == "TỔNG" else (row_cls or {}).get(rv, "")}">' + "".join(tds) + "</tr>")
+        body.append(f'<tr class="{"sum" if rv == "TỔNG" else rc}"{tr_st}>' + "".join(tds) + "</tr>")
     html_ = f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
     return _click_table_component()(html=html_, key=key, default=None)
 
